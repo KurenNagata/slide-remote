@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>slide-remote</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="status-bar">
+      <div class="status-left">
+        <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="status-text" class="status-text">接続待機中</span>
+        <span id="app-name" class="app-name"></span>
+      </div>
+      <span id="latency" class="latency" aria-label="往復遅延"></span>
+    </header>
+
+    <section class="metrics-row" aria-label="経過時間とページ番号">
+      <div id="timer" class="timer">00:00</div>
+      <div id="page-counter" class="page-counter">- / -</div>
+    </section>
+
+    <section class="timer-controls" aria-label="タイマー操作">
+      <button id="btn-toggle-timer" class="btn btn-glass btn-timer" type="button">一時停止</button>
+      <button id="btn-reset-timer" class="btn btn-glass btn-timer" type="button">リセット</button>
+    </section>
+
+    <div id="progress-bar" class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></div>
+
+    <h1 id="slide-title" class="slide-title"></h1>
+
+    <main id="slide-note" class="slide-note" tabindex="0" aria-label="スピーカーノート"></main>
+
+    <footer class="nav-controls" aria-label="スライド操作">
+      <button id="btn-prev" class="btn btn-glass btn-prev" type="button">戻る</button>
+      <button id="btn-next" class="btn btn-primary btn-next" type="button">次へ</button>
+    </footer>
+  </div>
+
+  <script src="timer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
