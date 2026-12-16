@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Slide Remote",
+  "version": "0.1.0",
+  "description": "Google スライドの発表者ビューから現在のスライド情報を読み取る拡張機能",
+  "content_scripts": [
+    {
+      "matches": ["https://docs.google.com/*"],
+      "match_origin_as_fallback": true,
+      "js": ["parse.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
