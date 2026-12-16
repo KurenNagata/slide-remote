@@ -139,10 +139,17 @@
     currentPage = st.page;
 
     appNameEl.textContent = st.app || '';
-    pageCounterEl.textContent = st.page + ' / ' + st.total;
-    slideTitleEl.textContent = st.title || '';
-    slideNoteEl.textContent = st.note || '';
-    renderProgress(st.page, st.total);
+    if (st.page === 0) {
+      pageCounterEl.textContent = '- / -';
+      slideTitleEl.textContent = '';
+      slideNoteEl.textContent = 'スライドショーを開始してください';
+      renderProgress(0, 0);
+    } else {
+      pageCounterEl.textContent = st.page + ' / ' + st.total;
+      slideTitleEl.textContent = st.title || '';
+      slideNoteEl.textContent = st.note || '';
+      renderProgress(st.page, st.total);
+    }
 
     if (pageChanged) {
       slideNoteEl.scrollTop = 0;

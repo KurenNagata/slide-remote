@@ -22,6 +22,7 @@ import (
 	"github.com/KurenNagata/slide-remote/internal/config"
 	"github.com/KurenNagata/slide-remote/internal/server"
 	"github.com/KurenNagata/slide-remote/internal/source"
+	"github.com/KurenNagata/slide-remote/internal/source/powerpoint"
 )
 
 const (
@@ -42,7 +43,14 @@ func run() error {
 	baseURLFlag := flag.String("url", "", "QR のベース URL を上書き")
 	newToken := flag.Bool("new-token", false, "合言葉を新しく作り直す")
 	qrImage := flag.Bool("qr-image", false, "QR コードを PNG で書き出して既定のビューアで開く")
+	sourceFlag := flag.String("source", "powerpoint", "スライドの取得元 (powerpoint または fake)")
 	flag.Parse()
+
+	switch *sourceFlag {
+	case "powerpoint", "fake":
+	default:
+		return fmt.Errorf("不明な -source 指定です: %q (powerpoint または fake を指定してください)", *sourceFlag)
+	}
 
 	configDir, err := os.UserConfigDir()
 	if err != nil {
@@ -97,7 +105,15 @@ func run() error {
 	}
 
 	allowedOrigins := buildAllowedOrigins(baseURL, *addr)
-	src := source.NewFake()
+	var src source.Source
+	switch *sourceFlag {
+	case "powerpoint":
+		pptSrc := powerpoint.New(powerpoint.NewCOMBackend(), powerpoint.Options{})
+		defer pptSrc.Close()
+		src = pptSrc
+	case "fake":
+		src = source.NewFake()
+	}
 	handler := server.New(server.Config{
 		Token:          token,
 		AllowedOrigins: allowedOrigins,
