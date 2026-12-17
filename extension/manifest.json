@@ -3,6 +3,17 @@
   "name": "Slide Remote",
   "version": "0.1.0",
   "description": "Google スライドの発表者ビューから現在のスライド情報を読み取る拡張機能",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmj6PiHjteSoWTB1RTVhVDMoNpbGVWydgK5ZwumZwI9htwRwL7Fhdyo6zg4AMgqw6VvQXgPnrWrV/JL9PYj4D1L55UhI4SeSRd9L4EIB11yP9L/1p6Gp1ViuoSQ5Rf4t0uJgsxJHyYw6NqkIAav70TyK7OvJCZqpXT+zP5paL722kL3z4zOTEyAYNFjR6wVym8yMBFIsjvp7fcnRhOELf8UmYVr3N5GtCftr7KUqX6upNTo4jHb18FTkOh5sfeTADfuYs9Bmbm1h8BdyU2EwLe3kdfXC03v6Sz0UVl/cjsDZ/FzZ3t4LIe3MXF1sSWGI/Sd3DGzVTUDH1oYVrxSlOcwIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": {
+    "default_title": "Slide Remote"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "options.html",
   "content_scripts": [
     {
       "matches": ["https://docs.google.com/*"],
