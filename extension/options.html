@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Slide Remote 設定</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 480px;
+      margin: 24px auto;
+      padding: 0 16px;
+      color: #111;
+      line-height: 1.5;
+    }
+    h1 {
+      font-size: 20px;
+      margin: 0 0 16px;
+    }
+    .field {
+      margin-bottom: 16px;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      font-size: 14px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+    }
+    .hint {
+      font-size: 12px;
+      color: #555;
+      margin-top: 4px;
+    }
+    button {
+      padding: 8px 18px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      background: #0070f0;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .status {
+      margin-top: 12px;
+      font-size: 14px;
+      min-height: 1.5em;
+    }
+    .status.is-error {
+      color: #c62828;
+    }
+    .status.is-ok {
+      color: #1b5e20;
+    }
+  </style>
+</head>
+<body>
+  <h1>Slide Remote 設定</h1>
+  <form id="settings-form">
+    <div class="field">
+      <label for="token">拡張用の合言葉</label>
+      <input id="token" name="token" type="password" autocomplete="off" spellcheck="false">
+      <div class="hint">PC のサーバー起動時に表示された合言葉ファイルの中身を貼り付けてください。</div>
+    </div>
+    <div class="field">
+      <label for="port">ポート番号</label>
+      <input id="port" name="port" type="number" min="1" max="65535" step="1" value="8766" required>
+      <div class="hint">既定は 8766 です（1〜65535 の整数）。</div>
+    </div>
+    <button type="submit">保存</button>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+  </form>
+  <script src="options.js"></script>
+</body>
+</html>
