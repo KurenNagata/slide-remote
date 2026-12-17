@@ -241,3 +241,49 @@ test('shouldShowOnboarding is true only right after a QR scan in the browser', (
   assert.equal(UI.shouldShowOnboarding({ ...base, authFailed: true }), false);
   assert.equal(UI.shouldShowOnboarding({ ...base, dismissed: true }), false);
 });
+
+test('confirmChange confirms only page changes caused by this phone', () => {
+  const sent = UI.trackNav(null, 'next', 1000);
+  assert.deepEqual(sent, { next: [1000], prev: [] });
+
+  assert.deepEqual(UI.confirmChange(sent, 3, 4, 1600), { confirmed: true, pending: null });
+  // ラグが大きくても5秒までは反映とみなす
+  assert.equal(UI.confirmChange(sent, 3, 4, 6000).confirmed, true);
+  assert.deepEqual(UI.confirmChange(sent, 3, 4, 6001), { confirmed: false, pending: null });
+  // 向きが違う、ページが変わらないときは出さない
+  assert.equal(UI.confirmChange(sent, 4, 3, 1600).confirmed, false);
+  assert.deepEqual(UI.confirmChange(sent, 3, 3, 1600), { confirmed: false, pending: sent });
+  // 開始・終了をまたいだら、未確認の操作は捨てる
+  assert.deepEqual(UI.confirmChange(sent, 0, 1, 1600), { confirmed: false, pending: null });
+  assert.deepEqual(UI.confirmChange(sent, 3, 0, 1600), { confirmed: false, pending: null });
+  // PC だけで操作した場合
+  assert.equal(UI.confirmChange(null, 3, 4, 1600).confirmed, false);
+});
+
+test('confirmChange expires each press on its own', () => {
+  let pending = UI.trackNav(null, 'next', 1000);
+  pending = UI.trackNav(pending, 'next', 4000);
+  // 後の操作が、前の操作の期限を延ばさない
+  assert.deepEqual(UI.confirmChange(pending, 3, 4, 7000), { confirmed: true, pending: null });
+
+  pending = UI.trackNav(UI.trackNav(null, 'next', 1000), 'next', 1400);
+  const first = UI.confirmChange(pending, 3, 4, 1600);
+  assert.deepEqual(first, { confirmed: true, pending: { next: [1400], prev: [] } });
+  assert.deepEqual(UI.confirmChange(first.pending, 4, 5, 2000), { confirmed: true, pending: null });
+  assert.deepEqual(UI.confirmChange(pending, 3, 5, 1600), { confirmed: true, pending: null });
+});
+
+test('confirmChange keeps both directions while the PC is lagging', () => {
+  let pending = UI.trackNav(UI.trackNav(null, 'next', 1000), 'next', 1400);
+  pending = UI.trackNav(pending, 'prev', 1500);
+  const result = UI.confirmChange(pending, 3, 4, 1800);
+  assert.equal(result.confirmed, true);
+  assert.deepEqual(result.pending, { next: [1400], prev: [1500] });
+});
+
+test('expectedPage includes presses the PC has not applied yet', () => {
+  const pending = UI.trackNav(null, 'next', 1000);
+  assert.equal(UI.expectedPage(pending, 1, 1500), 2);
+  assert.equal(UI.expectedPage(pending, 1, 7000), 1);
+  assert.equal(UI.expectedPage(null, 3, 1500), 3);
+});

@@ -828,3 +828,42 @@ html.dark .btn-primary {
   padding: 12px;
   cursor: pointer;
 }
+
+.changed {
+  position: absolute;
+  left: 50%;
+  top: calc(8px + var(--sat));
+  z-index: 3;
+  transform: translate(-50%, calc(-100% - 24px - var(--sat)));
+  padding: 12px 22px;
+  border-radius: 999px;
+  background: #1d7f37;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+html.dark .changed {
+  background: #30d158;
+  color: #000;
+}
+
+.changed.is-reset {
+  transition: none;
+}
+
+.changed.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .changed {
+    transition: none;
+  }
+}
