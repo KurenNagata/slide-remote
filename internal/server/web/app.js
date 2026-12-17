@@ -35,6 +35,9 @@
   const slideTitleEl = document.getElementById('slide-title');
   const slideNoteEl = document.getElementById('slide-note');
   const toastEl = document.getElementById('toast');
+  const changedEl = document.getElementById('changed');
+  let pendingNav = null;
+  let changedTimer = null;
   const btnPrev = document.getElementById('btn-prev');
   const btnNext = document.getElementById('btn-next');
 
@@ -254,6 +257,37 @@
     }, 700);
   }
 
+  function showChanged(page, total) {
+    // 表示中の通知はいったん上に戻し、新しい通知をあらためて下ろす。
+    changedEl.classList.add('is-reset');
+    changedEl.classList.remove('show');
+    changedEl.textContent = '切り替わりました ✓ ' + page + ' / ' + total;
+    void changedEl.offsetWidth;
+    changedEl.classList.remove('is-reset');
+    changedEl.classList.add('show');
+    if (changedTimer !== null) {
+      window.clearTimeout(changedTimer);
+    }
+    changedTimer = window.setTimeout(function () {
+      changedEl.classList.remove('show');
+      changedTimer = null;
+    }, 1000);
+  }
+
+  // 失敗や切断の後は反映を確認できないので、待ちを捨てて表示も消す。
+  function cancelChanged() {
+    pendingNav = null;
+    hideChanged();
+  }
+
+  function hideChanged() {
+    if (changedTimer !== null) {
+      window.clearTimeout(changedTimer);
+      changedTimer = null;
+    }
+    changedEl.classList.remove('show');
+  }
+
   function updateNavButtons() {
     const dimmed = connectionKind !== 'connected' || currentPage === 0;
     btnPrev.classList.toggle('is-disabled', dimmed);
@@ -276,6 +310,9 @@
 
   function setStatus(text, kind) {
     connectionKind = kind;
+    if (kind !== 'connected') {
+      cancelChanged();
+    }
     statusTextEl.textContent = text;
     statusDotEl.classList.remove('is-connected', 'is-error');
     if (kind === 'connected') {
@@ -318,6 +355,15 @@
     const pageChanged = oldPage !== st.page;
     const animDir = SlideUI.animationDirection(oldPage, st.page, lastNavSentAt, performance.now());
     currentPage = st.page;
+
+    const change = SlideUI.confirmChange(pendingNav, oldPage, st.page, performance.now());
+    pendingNav = change.pending;
+    if (change.confirmed) {
+      showChanged(st.page, st.total);
+    } else if (pageChanged) {
+      // 表示中のページ番号が古くなるので消す。
+      hideChanged();
+    }
 
     appNameEl.textContent = st.app || '';
     if (st.page === 0) {
@@ -429,6 +475,7 @@
     const ws = activeWS;
     activeWS = null;
     cleanupConnectionTimers();
+    cancelChanged();
     if (ws) {
       try {
         ws.close();
@@ -537,6 +584,7 @@
         setStatus('接続中', 'connected');
         renderState(msg.state);
       } else if (msg.type === 'error') {
+        cancelChanged();
         setStatus('操作に失敗しました', 'connected');
       } else if (msg.type === 'pong') {
         lastActivity = Date.now();
@@ -621,6 +669,10 @@
     try {
       activeWS.send(JSON.stringify({ type: type }));
       lastNavSentAt = now;
+      // 開始前や端のページでは切り替わらないので、反映待ちに数えない。
+      if (currentPage > 0 && !SlideUI.edgeMessage(type, SlideUI.expectedPage(pendingNav, currentPage, now), currentTotal)) {
+        pendingNav = SlideUI.trackNav(pendingNav, type, now);
+      }
       if (fromSwipe) {
         showToast(type === 'next' ? '次へ ›' : '‹ 戻る');
       }
