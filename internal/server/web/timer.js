@@ -60,11 +60,36 @@
     };
   }
 
-  function format(ms) {
-    const totalSec = Math.floor(Math.max(0, ms) / 1000);
-    const min = Math.floor(totalSec / 60);
-    const sec = totalSec % 60;
+  function formatSec(totalSec) {
+    const safeSec = Math.max(0, totalSec);
+    const min = Math.floor(safeSec / 60);
+    const sec = safeSec % 60;
     return String(min).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+  }
+
+  function format(ms) {
+    return formatSec(Math.floor(Math.max(0, ms) / 1000));
+  }
+
+  function view(elapsedMs, targetMin) {
+    const el = Math.floor(Math.max(0, elapsedMs) / 1000);
+    if (!targetMin || targetMin <= 0) {
+      return {
+        label: '経過',
+        main: formatSec(el),
+        side: '',
+        tone: '',
+      };
+    }
+    const rem = targetMin * 60 - el;
+    const over = rem < 0;
+    const tone = rem <= 30 ? 'danger' : rem <= 60 ? 'warn' : '';
+    return {
+      label: over ? '超過' : '残り',
+      main: over ? '+' + formatSec(-rem) : formatSec(rem),
+      side: '経過 ' + formatSec(el),
+      tone: tone,
+    };
   }
 
   const api = {
@@ -74,6 +99,7 @@
     reset: reset,
     elapsed: elapsed,
     format: format,
+    view: view,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

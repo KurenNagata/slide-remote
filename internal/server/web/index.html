@@ -3,11 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color">
   <title>slide-remote</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app">
+  <div class="app" id="app">
+    <div id="app-main" class="app-main">
     <header class="status-bar">
       <div class="status-left">
         <span id="status-dot" class="status-dot" aria-hidden="true"></span>
@@ -15,11 +19,24 @@
         <span id="app-name" class="app-name"></span>
       </div>
       <span id="latency" class="latency" aria-label="往復遅延"></span>
+      <button id="btn-settings" class="gear" type="button" aria-label="設定">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 7h10M18 7h2M4 17h2M10 17h10"/>
+          <circle cx="16" cy="7" r="2.4"/>
+          <circle cx="8" cy="17" r="2.4"/>
+        </svg>
+      </button>
     </header>
 
-    <section class="metrics-row" aria-label="経過時間とページ番号">
-      <div id="timer" class="timer">00:00</div>
-      <div id="page-counter" class="page-counter">- / -</div>
+    <section class="metrics-row" aria-label="時間とページ番号">
+      <div class="metrics-main">
+        <div id="timer-label" class="main-label">経過</div>
+        <div id="timer" class="timer">00:00</div>
+      </div>
+      <div class="metrics-side">
+        <div id="timer-side" class="side-time"></div>
+        <div id="page-counter" class="page-counter">- / -</div>
+      </div>
     </section>
 
     <section class="timer-controls" aria-label="タイマー操作">
@@ -29,17 +46,90 @@
 
     <div id="progress-bar" class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></div>
 
-    <h1 id="slide-title" class="slide-title"></h1>
-
-    <main id="slide-note" class="slide-note" tabindex="0" aria-label="スピーカーノート"></main>
+    <div id="swipe-area" class="swipe-area">
+      <h1 id="slide-title" class="slide-title"></h1>
+      <main id="slide-note" class="slide-note" tabindex="0" aria-label="スピーカーノート"></main>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
 
     <footer class="nav-controls" aria-label="スライド操作">
       <button id="btn-prev" class="btn btn-glass btn-prev" type="button">戻る</button>
       <button id="btn-next" class="btn btn-primary btn-next" type="button">次へ</button>
     </footer>
+    </div>
+
+    <div id="auth-overlay" class="auth-overlay" hidden>
+      <div class="auth-body">
+        <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/>
+          <path d="M8 8h3v3H8zM13 8h3v3h-3zM8 13h3v3H8zM14 14h2v2h-2z"/>
+        </svg>
+        <div id="auth-safari" class="auth-panel">
+          <h2>PC の QR を<br>読み直してください</h2>
+          <p>PC のリモコンアプリに表示される QR コードを<br>iPhone のカメラで読み取ります。</p>
+        </div>
+        <div id="auth-standalone" class="auth-panel" hidden>
+          <h2>合言葉を貼り付けてください</h2>
+          <p>Safari でこのアプリを開き、設定の「合言葉をコピー」を押してから貼り付けてください。</p>
+          <div class="auth-form">
+            <input id="token-input" class="token-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="合言葉を貼り付け" aria-label="合言葉">
+            <div id="auth-error" class="auth-error" role="alert"></div>
+            <button id="btn-connect-token" class="btn btn-primary btn-connect" type="button">接続</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="sheet-backdrop" class="backdrop" hidden></div>
+    <div id="settings-sheet" class="sheet" role="dialog" aria-modal="true" aria-label="設定" hidden>
+      <header class="sheet-header">
+        <span>設定</span>
+        <button id="btn-close-settings" type="button">完了</button>
+      </header>
+
+      <div class="group">
+        <h2>目標時間</h2>
+        <div class="seg-row" id="target-presets">
+          <button type="button" data-m="0">なし</button>
+          <button type="button" data-m="5">5分</button>
+          <button type="button" data-m="10">10分</button>
+          <button type="button" data-m="15">15分</button>
+        </div>
+        <div class="stepper">
+          <button id="btn-target-down" type="button" aria-label="1分減らす">−</button>
+          <output id="target-output"></output>
+          <button id="btn-target-up" type="button" aria-label="1分増やす">＋</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>ノートの文字サイズ</h2>
+        <div class="stepper">
+          <button id="btn-font-down" type="button" aria-label="小さく">−</button>
+          <output id="font-output"></output>
+          <button id="btn-font-up" type="button" aria-label="大きく">＋</button>
+        </div>
+        <div class="sample" id="font-sample">この大きさで表示します。</div>
+      </div>
+
+      <div class="group">
+        <h2>表示</h2>
+        <div class="seg-row" id="theme-buttons">
+          <button type="button" data-d="0">明るい</button>
+          <button type="button" data-d="1">暗い</button>
+        </div>
+      </div>
+
+      <div class="group" id="copy-token-group" hidden>
+        <h2>ホーム画面版で使う</h2>
+        <button id="btn-copy-token" class="btn btn-glass btn-copy-token" type="button">合言葉をコピー</button>
+        <div id="copy-token-status" class="copy-status" role="status" aria-live="polite"></div>
+      </div>
+    </div>
   </div>
 
   <script src="timer.js"></script>
+  <script src="ui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
