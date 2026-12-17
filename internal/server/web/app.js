@@ -3,33 +3,70 @@
 (function () {
   const TOKEN_KEY = 'slide-remote.token';
   const TIMER_KEY = 'slide-remote.timer';
+  const SETTINGS_KEY = 'slide-remote.settings';
   const PING_INTERVAL_MS = 2000;
   const ACTIVITY_TIMEOUT_MS = 5000;
   const RECONNECT_DELAY_MS = 1000;
   const NAV_COOLDOWN_MS = 300;
   const CLOSE_CODE_AUTH = 4001;
   const MSG_RESCAN_QR = 'PC の QR を読み直してください';
+  const MSG_PASTE_TOKEN = '合言葉を貼り付けてください';
+  const MSG_NOT_CONNECTED = '接続していません';
 
   const SlideTimer = window.SlideTimer;
+  const SlideUI = window.SlideUI;
 
+  const appEl = document.getElementById('app');
+  const appMainEl = document.getElementById('app-main');
+  const metaThemeColorEl = document.getElementById('meta-theme-color');
   const statusDotEl = document.getElementById('status-dot');
   const statusTextEl = document.getElementById('status-text');
   const appNameEl = document.getElementById('app-name');
   const latencyEl = document.getElementById('latency');
+  const btnSettings = document.getElementById('btn-settings');
+  const timerLabelEl = document.getElementById('timer-label');
   const timerEl = document.getElementById('timer');
+  const timerSideEl = document.getElementById('timer-side');
   const pageCounterEl = document.getElementById('page-counter');
   const btnToggleTimer = document.getElementById('btn-toggle-timer');
   const btnResetTimer = document.getElementById('btn-reset-timer');
   const progressBarEl = document.getElementById('progress-bar');
+  const swipeAreaEl = document.getElementById('swipe-area');
   const slideTitleEl = document.getElementById('slide-title');
   const slideNoteEl = document.getElementById('slide-note');
+  const toastEl = document.getElementById('toast');
   const btnPrev = document.getElementById('btn-prev');
   const btnNext = document.getElementById('btn-next');
+
+  const authOverlayEl = document.getElementById('auth-overlay');
+  const authSafariEl = document.getElementById('auth-safari');
+  const authStandaloneEl = document.getElementById('auth-standalone');
+  const tokenInputEl = document.getElementById('token-input');
+  const authErrorEl = document.getElementById('auth-error');
+  const btnConnectToken = document.getElementById('btn-connect-token');
+
+  const sheetBackdropEl = document.getElementById('sheet-backdrop');
+  const settingsSheetEl = document.getElementById('settings-sheet');
+  const btnCloseSettings = document.getElementById('btn-close-settings');
+  const targetPresetsEl = document.getElementById('target-presets');
+  const btnTargetDown = document.getElementById('btn-target-down');
+  const btnTargetUp = document.getElementById('btn-target-up');
+  const targetOutputEl = document.getElementById('target-output');
+  const btnFontDown = document.getElementById('btn-font-down');
+  const btnFontUp = document.getElementById('btn-font-up');
+  const fontOutputEl = document.getElementById('font-output');
+  const fontSampleEl = document.getElementById('font-sample');
+  const themeButtonsEl = document.getElementById('theme-buttons');
+  const copyTokenGroupEl = document.getElementById('copy-token-group');
+  const btnCopyToken = document.getElementById('btn-copy-token');
+  const copyTokenStatusEl = document.getElementById('copy-token-status');
 
   let token = '';
   let activeWS = null;
   let authenticated = false;
   let authFailed = false;
+  let authFromPaste = false;
+  let connectionKind = 'connecting';
   let reconnectTimer = null;
   let pingTimer = null;
   let watchdogTimer = null;
@@ -39,10 +76,14 @@
 
   let currentPage = null;
   let currentTotal = 0;
-  const lastNavClick = { next: 0, prev: 0 };
+  let lastNavSentAt = 0;
+  const lastNavClick = { next: -Infinity, prev: -Infinity };
+  let toastTimer = null;
+  let swipeStart = null;
 
   let wakeLock = null;
   let timerState = loadTimerState();
+  let settings = loadSettings();
 
   function safeStorageGet(key) {
     try {
@@ -55,6 +96,14 @@
   function safeStorageSet(key, value) {
     try {
       window.localStorage.setItem(key, value);
+    } catch (_) {
+      // ignore storage errors
+    }
+  }
+
+  function safeStorageRemove(key) {
+    try {
+      window.localStorage.removeItem(key);
     } catch (_) {
       // ignore storage errors
     }
@@ -88,13 +137,128 @@
     renderTimer();
   }
 
+  function isStandalone() {
+    return (
+      window.navigator.standalone === true ||
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches)
+    );
+  }
+
+  function loadSettings() {
+    const raw = safeStorageGet(SETTINGS_KEY);
+    if (!raw) {
+      return SlideUI.normalizeSettings(null);
+    }
+    try {
+      return SlideUI.normalizeSettings(JSON.parse(raw));
+    } catch (_) {
+      return SlideUI.normalizeSettings(null);
+    }
+  }
+
+  function saveSettings(next) {
+    settings = SlideUI.normalizeSettings(next);
+    safeStorageSet(SETTINGS_KEY, JSON.stringify(settings));
+    applySettings();
+  }
+
+  function applySettings() {
+    document.documentElement.classList.toggle('dark', settings.dark);
+    if (metaThemeColorEl) {
+      metaThemeColorEl.setAttribute('content', settings.dark ? '#000000' : '#ffffff');
+    }
+    slideNoteEl.style.fontSize = settings.font + 'px';
+    fontSampleEl.style.fontSize = settings.font + 'px';
+    fontOutputEl.textContent = settings.font + ' px';
+    targetOutputEl.textContent = settings.target ? settings.target + ' 分' : '設定なし';
+
+    const presetBtns = targetPresetsEl.children;
+    for (let i = 0; i < presetBtns.length; i++) {
+      presetBtns[i].classList.toggle('on', Number(presetBtns[i].dataset.m) === settings.target);
+    }
+    const themeBtns = themeButtonsEl.children;
+    for (let i = 0; i < themeBtns.length; i++) {
+      themeBtns[i].classList.toggle('on', (themeBtns[i].dataset.d === '1') === settings.dark);
+    }
+    renderTimer();
+  }
+
+  function updateCopyTokenVisibility() {
+    copyTokenGroupEl.hidden = isStandalone() || !token || authFailed;
+  }
+
+  function syncInert() {
+    appMainEl.inert = isOverlayOpen();
+  }
+
+  function setSheetOpen(open) {
+    if (open && !authOverlayEl.hidden) {
+      return;
+    }
+    if (open) {
+      updateCopyTokenVisibility();
+      copyTokenStatusEl.textContent = '';
+    }
+    settingsSheetEl.hidden = !open;
+    sheetBackdropEl.hidden = !open;
+    syncInert();
+  }
+
+  function updateAuthOverlay() {
+    const show = !token || authFailed;
+    if (show) {
+      setSheetOpen(false);
+      const standalone = isStandalone();
+      authSafariEl.hidden = standalone;
+      authStandaloneEl.hidden = !standalone;
+      authOverlayEl.classList.toggle('is-standalone', standalone);
+    } else {
+      tokenInputEl.value = '';
+    }
+    authOverlayEl.hidden = !show;
+    syncInert();
+    updateCopyTokenVisibility();
+  }
+
+  function isOverlayOpen() {
+    return !settingsSheetEl.hidden || !authOverlayEl.hidden;
+  }
+
+  function showToast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    if (toastTimer !== null) {
+      window.clearTimeout(toastTimer);
+    }
+    toastTimer = window.setTimeout(function () {
+      toastEl.classList.remove('show');
+      toastTimer = null;
+    }, 700);
+  }
+
+  function updateNavButtons() {
+    const dimmed = connectionKind !== 'connected' || currentPage === 0;
+    btnPrev.classList.toggle('is-disabled', dimmed);
+    btnNext.classList.toggle('is-disabled', dimmed);
+  }
+
   function renderTimer() {
     const ms = SlideTimer.elapsed(timerState, Date.now());
-    timerEl.textContent = SlideTimer.format(ms);
+    const v = SlideTimer.view(ms, settings.target);
+    timerLabelEl.textContent = v.label;
+    timerLabelEl.className = 'main-label' + (v.tone ? ' ' + v.tone : '');
+    timerEl.textContent = v.main;
+    timerEl.className =
+      'timer' +
+      (v.tone ? ' ' + v.tone : '') +
+      (SlideUI.isLongTime(v.main) ? ' is-long' : '');
+    timerSideEl.textContent = v.side;
     btnToggleTimer.textContent = timerState.running ? '一時停止' : '再開';
   }
 
   function setStatus(text, kind) {
+    connectionKind = kind;
     statusTextEl.textContent = text;
     statusDotEl.classList.remove('is-connected', 'is-error');
     if (kind === 'connected') {
@@ -102,9 +266,7 @@
     } else if (kind === 'error') {
       statusDotEl.classList.add('is-error');
     }
-    const disabled = kind !== 'connected';
-    btnPrev.classList.toggle('is-disabled', disabled);
-    btnNext.classList.toggle('is-disabled', disabled);
+    updateNavButtons();
   }
 
   function renderProgress(page, total) {
@@ -135,7 +297,9 @@
     if (!st) {
       return;
     }
-    const pageChanged = currentPage !== st.page;
+    const oldPage = currentPage;
+    const pageChanged = oldPage !== st.page;
+    const animDir = SlideUI.animationDirection(oldPage, st.page, lastNavSentAt, performance.now());
     currentPage = st.page;
 
     appNameEl.textContent = st.app || '';
@@ -151,8 +315,20 @@
       renderProgress(st.page, st.total);
     }
 
+    updateNavButtons();
+
     if (pageChanged) {
       slideNoteEl.scrollTop = 0;
+    }
+
+    if (animDir) {
+      const cls = animDir === 'next' ? 'in-next' : 'in-prev';
+      const animTargets = [slideTitleEl, slideNoteEl];
+      for (let i = 0; i < animTargets.length; i++) {
+        animTargets[i].classList.remove('in-next', 'in-prev');
+        void animTargets[i].offsetWidth;
+        animTargets[i].classList.add(cls);
+      }
     }
   }
 
@@ -328,6 +504,7 @@
         lastActivity = Date.now();
         if (!authenticated) {
           authenticated = true;
+          authFromPaste = false;
           startPingLoop(ws);
         }
         setStatus('接続中', 'connected');
@@ -354,8 +531,16 @@
       latencyEl.textContent = '';
 
       if (ev.code === CLOSE_CODE_AUTH) {
+        const wasFromPaste = authFromPaste;
+        authFromPaste = false;
         authFailed = true;
-        setStatus(MSG_RESCAN_QR, 'error');
+        token = '';
+        safeStorageRemove(TOKEN_KEY);
+        setStatus(isStandalone() ? MSG_PASTE_TOKEN : MSG_RESCAN_QR, 'error');
+        if (isStandalone() && wasFromPaste) {
+          authErrorEl.textContent = '合言葉が違います。Safari でコピーし直してください';
+        }
+        updateAuthOverlay();
         return;
       }
 
@@ -386,17 +571,32 @@
     }
   }
 
-  function sendNav(type) {
+  function sendNav(type, fromSwipe) {
     if (!authenticated || !activeWS || activeWS.readyState !== WebSocket.OPEN) {
+      showToast(MSG_NOT_CONNECTED);
       return;
     }
-    const now = Date.now();
+    if (fromSwipe) {
+      if (!currentPage || currentPage === 0) {
+        return;
+      }
+      const edge = SlideUI.edgeMessage(type, currentPage, currentTotal);
+      if (edge) {
+        showToast(edge);
+        return;
+      }
+    }
+    const now = performance.now();
     if (now - lastNavClick[type] < NAV_COOLDOWN_MS) {
       return;
     }
     lastNavClick[type] = now;
     try {
       activeWS.send(JSON.stringify({ type: type }));
+      lastNavSentAt = now;
+      if (fromSwipe) {
+        showToast(type === 'next' ? '次へ ›' : '‹ 戻る');
+      }
     } catch (_) {
       // 切断中は送り直さない
     }
@@ -441,11 +641,181 @@
   });
 
   btnPrev.addEventListener('click', function () {
-    sendNav('prev');
+    sendNav('prev', false);
   });
 
   btnNext.addEventListener('click', function () {
-    sendNav('next');
+    sendNav('next', false);
+  });
+
+  swipeAreaEl.addEventListener('pointerdown', function (e) {
+    if (!e.isPrimary) {
+      return;
+    }
+    if (e.button !== 0) {
+      return;
+    }
+    if (isOverlayOpen()) {
+      swipeStart = null;
+      return;
+    }
+    swipeStart = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      t: performance.now(),
+    };
+  });
+
+  window.addEventListener('pointerup', function (e) {
+    if (!swipeStart || e.pointerId !== swipeStart.id) {
+      return;
+    }
+    const start = swipeStart;
+    swipeStart = null;
+    if (isOverlayOpen()) {
+      return;
+    }
+    const rect = appEl.getBoundingClientRect();
+    const dir = SlideUI.detectSwipe(
+      start,
+      { x: e.clientX, y: e.clientY, t: performance.now() },
+      rect.left,
+      rect.right
+    );
+    if (!dir) {
+      return;
+    }
+    acquireWakeLock();
+    sendNav(dir, true);
+  });
+
+  window.addEventListener('pointercancel', function (e) {
+    if (!swipeStart || e.pointerId !== swipeStart.id) {
+      return;
+    }
+    swipeStart = null;
+  });
+
+  btnSettings.addEventListener('click', function () {
+    setSheetOpen(true);
+  });
+
+  btnCloseSettings.addEventListener('click', function () {
+    setSheetOpen(false);
+  });
+
+  sheetBackdropEl.addEventListener('click', function () {
+    setSheetOpen(false);
+  });
+
+  targetPresetsEl.addEventListener('click', function (e) {
+    const btn = e.target.closest('button[data-m]');
+    if (!btn) {
+      return;
+    }
+    saveSettings({
+      target: Number(btn.dataset.m),
+      font: settings.font,
+      dark: settings.dark,
+    });
+  });
+
+  btnTargetDown.addEventListener('click', function () {
+    saveSettings({
+      target: Math.max(0, settings.target - 1),
+      font: settings.font,
+      dark: settings.dark,
+    });
+  });
+
+  btnTargetUp.addEventListener('click', function () {
+    saveSettings({
+      target: Math.min(180, settings.target + 1),
+      font: settings.font,
+      dark: settings.dark,
+    });
+  });
+
+  btnFontDown.addEventListener('click', function () {
+    saveSettings({
+      target: settings.target,
+      font: Math.max(17, settings.font - 2),
+      dark: settings.dark,
+    });
+  });
+
+  btnFontUp.addEventListener('click', function () {
+    saveSettings({
+      target: settings.target,
+      font: Math.min(33, settings.font + 2),
+      dark: settings.dark,
+    });
+  });
+
+  themeButtonsEl.addEventListener('click', function (e) {
+    const btn = e.target.closest('button[data-d]');
+    if (!btn) {
+      return;
+    }
+    saveSettings({
+      target: settings.target,
+      font: settings.font,
+      dark: btn.dataset.d === '1',
+    });
+  });
+
+  btnCopyToken.addEventListener('click', function () {
+    if (!token) {
+      return;
+    }
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+      copyTokenStatusEl.textContent = 'コピーできませんでした';
+      return;
+    }
+    navigator.clipboard.writeText(token).then(
+      function () {
+        copyTokenStatusEl.textContent = 'コピーしました。ホーム画面版で接続すると消去します';
+      },
+      function () {
+        copyTokenStatusEl.textContent = 'コピーできませんでした';
+      }
+    );
+  });
+
+  function submitToken() {
+    tokenInputEl.blur();
+    window.scrollTo(0, 0);
+    authErrorEl.textContent = '';
+    const parsed = SlideUI.parseToken(tokenInputEl.value);
+    if (!parsed) {
+      authErrorEl.textContent = '合言葉の形式が正しくありません';
+      return;
+    }
+    tokenInputEl.value = '';
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(' ').catch(function () {
+        // 失敗は無視
+      });
+    }
+    token = parsed;
+    safeStorageSet(TOKEN_KEY, token);
+    authFailed = false;
+    authFromPaste = true;
+    updateAuthOverlay();
+    clearReconnectTimer();
+    closeActiveWS();
+    latencyEl.textContent = '';
+    connect();
+  }
+
+  btnConnectToken.addEventListener('click', submitToken);
+
+  tokenInputEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitToken();
+    }
   });
 
   window.addEventListener('hashchange', function () {
@@ -455,6 +825,8 @@
     }
     token = nextToken;
     authFailed = false;
+    authFromPaste = false;
+    updateAuthOverlay();
     clearReconnectTimer();
     closeActiveWS();
     latencyEl.textContent = '';
@@ -478,13 +850,14 @@
   // iOS はページを開いただけでは画面ロック防止を許可しないことがあるので、操作時にも取り直す。
   document.addEventListener('click', acquireWakeLock);
 
-  renderTimer();
+  applySettings();
   window.setInterval(renderTimer, 200);
   acquireWakeLock();
 
   token = loadToken(false);
+  updateAuthOverlay();
   if (!token) {
-    setStatus(MSG_RESCAN_QR, 'error');
+    setStatus(isStandalone() ? MSG_PASTE_TOKEN : MSG_RESCAN_QR, 'error');
   } else {
     connect();
   }
