@@ -60,6 +60,12 @@
   const copyTokenGroupEl = document.getElementById('copy-token-group');
   const btnCopyToken = document.getElementById('btn-copy-token');
   const copyTokenStatusEl = document.getElementById('copy-token-status');
+  const onboardingEl = document.getElementById('onboarding');
+  const btnOnboardCopy = document.getElementById('btn-onboard-copy');
+  const onboardStatusEl = document.getElementById('onboard-status');
+  const btnOnboardSkip = document.getElementById('btn-onboard-skip');
+  let fromQR = false;
+  let onboardingDismissed = false;
 
   let token = '';
   let activeWS = null;
@@ -193,7 +199,7 @@
   }
 
   function setSheetOpen(open) {
-    if (open && !authOverlayEl.hidden) {
+    if (open && (!authOverlayEl.hidden || !onboardingEl.hidden)) {
       return;
     }
     if (open) {
@@ -217,12 +223,23 @@
       tokenInputEl.value = '';
     }
     authOverlayEl.hidden = !show;
+    const showOnboarding = SlideUI.shouldShowOnboarding({
+      fromQR: fromQR,
+      standalone: isStandalone(),
+      token: token,
+      authFailed: authFailed,
+      dismissed: onboardingDismissed,
+    });
+    if (showOnboarding) {
+      setSheetOpen(false);
+    }
+    onboardingEl.hidden = !showOnboarding;
     syncInert();
     updateCopyTokenVisibility();
   }
 
   function isOverlayOpen() {
-    return !settingsSheetEl.hidden || !authOverlayEl.hidden;
+    return !settingsSheetEl.hidden || !authOverlayEl.hidden || !onboardingEl.hidden;
   }
 
   function showToast(text) {
@@ -356,9 +373,19 @@
     return decoded;
   }
 
+  // QR を読み直したら合言葉が変わりうるので、コピー済みの表示を戻す。
+  function resetOnboarding() {
+    btnOnboardCopy.textContent = '合言葉をコピー';
+    onboardStatusEl.textContent = '';
+    onboardingEl.scrollTop = 0;
+  }
+
   function loadToken(fromHashOnly) {
     const hashToken = extractTokenFromHash();
     if (hashToken) {
+      fromQR = true;
+      onboardingDismissed = false;
+      resetOnboarding();
       safeStorageSet(TOKEN_KEY, hashToken);
       return hashToken;
     }
@@ -781,6 +808,30 @@
         copyTokenStatusEl.textContent = 'コピーできませんでした';
       }
     );
+  });
+
+  btnOnboardCopy.addEventListener('click', function () {
+    const failed = function () {
+      btnOnboardCopy.textContent = '合言葉をコピー';
+      onboardStatusEl.textContent = 'コピーできませんでした。もう一度押してください';
+    };
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+      onboardStatusEl.textContent = 'この接続ではコピーできません。「このまま Safari で使う」を選んでください';
+      return;
+    }
+    if (!token) {
+      failed();
+      return;
+    }
+    navigator.clipboard.writeText(token).then(function () {
+      btnOnboardCopy.textContent = 'コピーしました ✓';
+      onboardStatusEl.textContent = '次は 2 に進んでください';
+    }, failed);
+  });
+
+  btnOnboardSkip.addEventListener('click', function () {
+    onboardingDismissed = true;
+    updateAuthOverlay();
   });
 
   function submitToken() {
