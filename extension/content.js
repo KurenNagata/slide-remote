@@ -2,13 +2,27 @@
   'use strict';
 
   const POLL_INTERVAL_MS = 500;
+  const HEARTBEAT_INTERVAL_MS = 2000;
+  const OBSERVER_THROTTLE_MS = 100;
+  const MAX_TITLE_CHARS = 500;
+  const MAX_NOTE_CHARS = 20000;
+
   const HEADER_SELECTOR = '.punch-viewer-speakernotes-text-header';
   const NOTES_SELECTOR = '.punch-viewer-speakernotes-text-body-zoomable';
   const PAGE_SELECTOR =
     '.punch-viewer-speakernotes-page-container .punch-viewer-speakernotes-page';
+  const NEXT_BUTTON_SELECTOR = '.punch-viewer-speakernotes-page-next';
+  const PREV_BUTTON_SELECTOR = '.punch-viewer-speakernotes-page-previous';
 
   let detected = false;
   let lastSerialized = null;
+  let lastSentAt = 0;
+  let port = null;
+  let stopped = false;
+  let intervalId = null;
+  let observer = null;
+  let lastRunAt = 0;
+  let throttleTimer = null;
   const warnedErrors = new Set();
 
   function warnOnce(err) {
@@ -20,6 +34,95 @@
       warnedErrors.add(key);
       console.warn('[slide-remote]', err);
     }
+  }
+
+  function truncateChars(text, max) {
+    if (typeof text !== 'string') {
+      return '';
+    }
+    if (text.length <= max) {
+      return text;
+    }
+    const chars = Array.from(text);
+    if (chars.length <= max) {
+      return text;
+    }
+    return chars.slice(0, max).join('');
+  }
+
+  function stopAll() {
+    stopped = true;
+    if (intervalId !== null) {
+      clearInterval(intervalId);
+      intervalId = null;
+    }
+    if (throttleTimer !== null) {
+      clearTimeout(throttleTimer);
+      throttleTimer = null;
+    }
+    if (observer !== null) {
+      observer.disconnect();
+      observer = null;
+    }
+    port = null;
+  }
+
+  function clickNavButton(type) {
+    const selector =
+      type === 'next'
+        ? NEXT_BUTTON_SELECTOR
+        : type === 'prev'
+          ? PREV_BUTTON_SELECTOR
+          : null;
+    if (!selector) {
+      return;
+    }
+    const el = document.querySelector(selector);
+    if (!el) {
+      return;
+    }
+    for (const eventType of ['mouseover', 'mousedown', 'mouseup', 'click']) {
+      el.dispatchEvent(new MouseEvent(eventType, { bubbles: true, cancelable: true }));
+    }
+  }
+
+  function ensurePort() {
+    if (port !== null) {
+      return port;
+    }
+    let nextPort;
+    try {
+      nextPort = chrome.runtime.connect({ name: 'slide-remote' });
+    } catch (err) {
+      warnOnce(err);
+      if (!chrome.runtime?.id) {
+        stopAll();
+      } else {
+        port = null;
+        lastSentAt = 0;
+      }
+      return null;
+    }
+    port = nextPort;
+    lastSentAt = 0;
+
+    nextPort.onMessage.addListener((msg) => {
+      if (!msg || typeof msg !== 'object') {
+        return;
+      }
+      if (msg.type === 'next' || msg.type === 'prev') {
+        clickNavButton(msg.type);
+      }
+    });
+
+    nextPort.onDisconnect.addListener(() => {
+      if (port === nextPort) {
+        port = null;
+        lastSentAt = 0;
+      }
+    });
+
+    return nextPort;
   }
 
   // 要素全体の innerText は段落の間に空行が入るため、段落ごとに読んでつなぐ。
@@ -60,9 +163,24 @@
   }
 
   function poll() {
+    if (stopped) {
+      return;
+    }
+    lastRunAt = Date.now();
     try {
       const header = document.querySelector(HEADER_SELECTOR);
       if (!header) {
+        if (port !== null) {
+          const oldPort = port;
+          port = null;
+          lastSerialized = null;
+          lastSentAt = 0;
+          try {
+            oldPort.disconnect();
+          } catch (_) {
+            // ignore disconnect errors
+          }
+        }
         return;
       }
 
@@ -72,17 +190,66 @@
       }
 
       const page = parsePageNumber(header.textContent);
-      const notes = readNotes();
-      const title = readTitle();
+      if (!page) {
+        return;
+      }
 
-      const payload = { page, title, notes };
+      const note = truncateChars(readNotes(), MAX_NOTE_CHARS);
+      const title = truncateChars(readTitle(), MAX_TITLE_CHARS);
+
+      const payload = {
+        type: 'state',
+        title,
+        note,
+        page: page.current,
+        total: page.total,
+      };
       const serialized = JSON.stringify(payload);
-      if (serialized !== lastSerialized) {
-        lastSerialized = serialized;
-        console.log('[slide-remote]', serialized);
+      const now = Date.now();
+
+      const activePort = ensurePort();
+      if (!activePort) {
+        return;
+      }
+
+      if (serialized !== lastSerialized || now - lastSentAt >= HEARTBEAT_INTERVAL_MS) {
+        try {
+          activePort.postMessage(payload);
+          lastSerialized = serialized;
+          lastSentAt = now;
+        } catch (err) {
+          warnOnce(err);
+          if (!chrome.runtime?.id) {
+            stopAll();
+          } else {
+            port = null;
+            lastSentAt = 0;
+          }
+        }
       }
     } catch (err) {
       warnOnce(err);
+    }
+  }
+
+  function schedulePoll() {
+    if (stopped) {
+      return;
+    }
+    const elapsed = Date.now() - lastRunAt;
+    if (elapsed >= OBSERVER_THROTTLE_MS) {
+      if (throttleTimer !== null) {
+        clearTimeout(throttleTimer);
+        throttleTimer = null;
+      }
+      poll();
+      return;
+    }
+    if (throttleTimer === null) {
+      throttleTimer = setTimeout(() => {
+        throttleTimer = null;
+        poll();
+      }, OBSERVER_THROTTLE_MS - elapsed);
     }
   }
 
@@ -95,5 +262,17 @@
   console.log('[slide-remote] 読み込みました', location.protocol, location.pathname.split('/').pop());
 
   poll();
-  setInterval(poll, POLL_INTERVAL_MS);
+  intervalId = setInterval(poll, POLL_INTERVAL_MS);
+
+  if (typeof MutationObserver !== 'undefined' && document.body) {
+    observer = new MutationObserver(() => {
+      schedulePoll();
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+  }
 })();
