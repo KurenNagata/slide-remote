@@ -108,7 +108,56 @@
     return Boolean(s.fromQR && !s.standalone && s.token && !s.authFailed && !s.dismissed);
   }
 
+  const CONFIRM_WINDOW_MS = 5000;
+
+  // この端末から送って、まだ反映を確認していない操作の時刻を向きごとに持つ。
+  function livePresses(pending, now) {
+    function live(list) {
+      return list.filter(function (at) {
+        return now - at <= CONFIRM_WINDOW_MS;
+      });
+    }
+    return {
+      next: pending ? live(pending.next) : [],
+      prev: pending ? live(pending.prev) : [],
+    };
+  }
+
+  function orNull(presses) {
+    return presses.next.length || presses.prev.length ? presses : null;
+  }
+
+  function trackNav(pending, dir, now) {
+    const presses = livePresses(pending, now);
+    presses[dir].push(now);
+    return presses;
+  }
+
+  // 反映待ちの操作がすべて届いた後のページ。端の判定に使う。
+  function expectedPage(pending, page, now) {
+    const presses = livePresses(pending, now);
+    return page + presses.next.length - presses.prev.length;
+  }
+
+  function confirmChange(pending, oldPage, newPage, now) {
+    // スライドショーの開始・終了をまたぐ操作は対象外。
+    if (!(oldPage >= 1 && newPage >= 1)) {
+      return { confirmed: false, pending: null };
+    }
+    const presses = livePresses(pending, now);
+    const delta = newPage - oldPage;
+    const list = delta > 0 ? presses.next : presses.prev;
+    const confirmed = delta !== 0 && list.length > 0;
+    if (confirmed) {
+      list.splice(0, Math.abs(delta));
+    }
+    return { confirmed: confirmed, pending: orNull(presses) };
+  }
+
   const api = {
+    trackNav: trackNav,
+    confirmChange: confirmChange,
+    expectedPage: expectedPage,
     shouldShowOnboarding: shouldShowOnboarding,
     normalizeSettings: normalizeSettings,
     detectSwipe: detectSwipe,
