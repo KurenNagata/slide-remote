@@ -103,7 +103,13 @@
     return typeof main === 'string' && main.length >= 6;
   }
 
+  // QR を読み取った直後に、ブラウザで開いているときだけホーム画面への案内を出す。
+  function shouldShowOnboarding(s) {
+    return Boolean(s.fromQR && !s.standalone && s.token && !s.authFailed && !s.dismissed);
+  }
+
   const api = {
+    shouldShowOnboarding: shouldShowOnboarding,
     normalizeSettings: normalizeSettings,
     detectSwipe: detectSwipe,
     edgeMessage: edgeMessage,
