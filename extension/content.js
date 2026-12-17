@@ -253,9 +253,8 @@
     }
   }
 
-  // ドキュメントなど、スライド以外のページでは定期確認を始めない。
-  // 発表者ビューは about:blank として開かれる可能性があるので通す。
-  if (location.protocol !== 'about:' && !location.pathname.startsWith('/presentation/')) {
+  // 編集タブでは何もしない。発表者ビューは about: のウィンドウで開かれる。
+  if (location.protocol !== 'about:') {
     return;
   }
 

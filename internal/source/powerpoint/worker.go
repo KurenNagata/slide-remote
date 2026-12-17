@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	defaultAppName  = "PowerPoint"
-	defaultInterval = 300 * time.Millisecond
-	defaultTimeout  = 3 * time.Second
+	defaultAppName      = "PowerPoint"
+	defaultInterval     = 300 * time.Millisecond
+	defaultIdleInterval = time.Second
+	defaultTimeout      = 3 * time.Second
 )
 
 // Backend は PowerPoint との実際の通信を抽象化するインターフェース。
@@ -35,8 +36,9 @@ var (
 
 // Options は Source の動作設定を表す。
 type Options struct {
-	Interval time.Duration
-	Timeout  time.Duration
+	Interval     time.Duration
+	IdleInterval time.Duration
+	Timeout      time.Duration
 }
 
 type commandKind int
@@ -54,9 +56,10 @@ type command struct {
 
 // Source は PowerPoint の状態を監視し、操作を行う source.Source 実装。
 type Source struct {
-	backend  Backend
-	interval time.Duration
-	timeout  time.Duration
+	backend      Backend
+	interval     time.Duration
+	idleInterval time.Duration
+	timeout      time.Duration
 
 	mu      sync.RWMutex
 	state   source.State
@@ -78,20 +81,25 @@ func New(b Backend, o Options) *Source {
 	if interval <= 0 {
 		interval = defaultInterval
 	}
+	idleInterval := o.IdleInterval
+	if idleInterval <= 0 {
+		idleInterval = max(defaultIdleInterval, interval)
+	}
 	timeout := o.Timeout
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}
 
 	s := &Source{
-		backend:  b,
-		interval: interval,
-		timeout:  timeout,
-		state:    source.State{App: defaultAppName},
-		subs:     make(map[int]chan source.State),
-		cmdCh:    make(chan command),
-		stopCh:   make(chan struct{}),
-		doneCh:   make(chan struct{}),
+		backend:      b,
+		interval:     interval,
+		idleInterval: idleInterval,
+		timeout:      timeout,
+		state:        source.State{App: defaultAppName},
+		subs:         make(map[int]chan source.State),
+		cmdCh:        make(chan command),
+		stopCh:       make(chan struct{}),
+		doneCh:       make(chan struct{}),
 	}
 
 	initDone := make(chan struct{})
@@ -115,15 +123,16 @@ func (s *Source) run(initDone chan struct{}) {
 	close(initDone)
 	defer s.backend.Close()
 
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-
 	select {
 	case <-s.stopCh:
 		return
 	default:
 		s.poll()
 	}
+
+	curInterval := s.currentInterval()
+	timer := time.NewTimer(curInterval)
+	defer timer.Stop()
 
 	for {
 		select {
@@ -137,10 +146,30 @@ func (s *Source) run(initDone chan struct{}) {
 			return
 		case cmd := <-s.cmdCh:
 			s.handleCommand(cmd)
-		case <-ticker.C:
+			nextInterval := s.currentInterval()
+			if nextInterval != curInterval {
+				curInterval = nextInterval
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				timer.Reset(curInterval)
+			}
+		case <-timer.C:
 			s.poll()
+			curInterval = s.currentInterval()
+			timer.Reset(curInterval)
 		}
 	}
+}
+
+func (s *Source) currentInterval() time.Duration {
+	if s.State().Page > 0 {
+		return s.interval
+	}
+	return s.idleInterval
 }
 
 func (s *Source) handleCommand(cmd command) {
