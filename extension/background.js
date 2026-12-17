@@ -4,6 +4,7 @@ importScripts('relay.js');
 
 const DEFAULT_ACTION_TITLE = 'Slide Remote';
 const AUTH_FAILED_ACTION_TITLE = '合言葉が違います。クリックして設定を確認してください';
+const AUTH_FAILED_STORAGE_KEY = 'authFailed';
 
 if (chrome.storage.local.setAccessLevel) {
   chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
@@ -31,11 +32,50 @@ const relay = createRelay({
   },
   onAuthFailed() {
     showAuthErrorBadge();
+    chrome.storage.session.set({ [AUTH_FAILED_STORAGE_KEY]: true }).catch(() => {});
+  },
+  onReady() {
+    clearAuthErrorBadge();
+    chrome.storage.session.remove(AUTH_FAILED_STORAGE_KEY).catch(() => {});
   },
 });
 
-chrome.action.onClicked.addListener(() => {
-  chrome.runtime.openOptionsPage();
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!sender || sender.id !== chrome.runtime.id) {
+    return;
+  }
+  if (!msg || typeof msg.type !== 'string') {
+    return;
+  }
+  if (msg.type === 'settings-saved') {
+    clearAuthErrorBadge();
+    chrome.storage.session.remove(AUTH_FAILED_STORAGE_KEY).catch(() => {});
+    relay.settingsChanged();
+    return;
+  }
+  if (msg.type !== 'get-status') {
+    return;
+  }
+  if (relay.status() === 'connected') {
+    sendResponse({ status: 'connected' });
+    return;
+  }
+  chrome.storage.session
+    .get(AUTH_FAILED_STORAGE_KEY)
+    .then((items) => {
+      const latestStatus = relay.status();
+      if (latestStatus === 'connected') {
+        sendResponse({ status: 'connected' });
+      } else if (items && items[AUTH_FAILED_STORAGE_KEY]) {
+        sendResponse({ status: 'auth-failed' });
+      } else {
+        sendResponse({ status: latestStatus });
+      }
+    })
+    .catch(() => {
+      sendResponse({ status: relay.status() });
+    });
+  return true;
 });
 
 chrome.runtime.onConnect.addListener((port) => {
@@ -47,6 +87,7 @@ chrome.runtime.onConnect.addListener((port) => {
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && (changes.token || changes.port)) {
     clearAuthErrorBadge();
+    chrome.storage.session.remove(AUTH_FAILED_STORAGE_KEY).catch(() => {});
     relay.settingsChanged();
   }
 });

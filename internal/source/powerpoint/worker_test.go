@@ -331,7 +331,7 @@ func TestWorker_SnapshotErrors(t *testing.T) {
 		return slide2, nil
 	})
 
-	s := New(b, Options{Interval: 15 * time.Millisecond, Timeout: time.Second})
+	s := New(b, Options{Interval: 15 * time.Millisecond, IdleInterval: 15 * time.Millisecond, Timeout: time.Second})
 	defer mustFinish(t, testTimeout, "Close", s.Close)
 
 	ch, unsub := s.Subscribe()
@@ -777,4 +777,201 @@ func TestWorker_CloseDoesNotHangWhenBackendStuck(t *testing.T) {
 	s := New(b, Options{Interval: 10 * time.Millisecond, Timeout: 100 * time.Millisecond})
 	<-entered
 	mustFinish(t, testTimeout, "Close while backend stuck", s.Close)
+}
+
+func TestWorker_IdleIntervalWhenNotPresenting(t *testing.T) {
+	b := newFakeBackend()
+	b.setSnapshotFn(func() (source.State, error) {
+		return source.State{App: "PowerPoint"}, nil
+	})
+
+	s := New(b, Options{
+		Interval:     20 * time.Millisecond,
+		IdleInterval: 350 * time.Millisecond,
+		Timeout:      time.Second,
+	})
+	defer mustFinish(t, testTimeout, "Close", s.Close)
+
+	waitUntil(t, testTimeout, "initial snapshot", func() bool {
+		return b.getSnapshotCalls() >= 1
+	})
+
+	before := b.getSnapshotCalls()
+	time.Sleep(150 * time.Millisecond)
+	if got := b.getSnapshotCalls() - before; got > 0 {
+		t.Fatalf("snapshot calls during idle window = %d, want 0 (Interval would fire ~7 times)", got)
+	}
+
+	waitUntil(t, testTimeout, "next snapshot after IdleInterval", func() bool {
+		return b.getSnapshotCalls() >= before+1
+	})
+}
+
+func TestWorker_DefaultIdleInterval(t *testing.T) {
+	b := newFakeBackend()
+	b.setSnapshotFn(func() (source.State, error) {
+		return source.State{App: "PowerPoint"}, nil
+	})
+
+	// IdleInterval 未指定(0)のときは既定値 1 秒が使われる
+	s := New(b, Options{
+		Interval: 20 * time.Millisecond,
+		Timeout:  time.Second,
+	})
+	defer mustFinish(t, testTimeout, "Close", s.Close)
+
+	waitUntil(t, testTimeout, "initial snapshot", func() bool {
+		return b.getSnapshotCalls() >= 1
+	})
+
+	before := b.getSnapshotCalls()
+	time.Sleep(300 * time.Millisecond)
+	if got := b.getSnapshotCalls() - before; got > 0 {
+		t.Fatalf("snapshot calls during default idle window = %d, want 0", got)
+	}
+
+	waitUntil(t, testTimeout, "next snapshot after default 1s IdleInterval", func() bool {
+		return b.getSnapshotCalls() >= before+1
+	})
+}
+
+func TestWorker_IntervalSwitchesByPresentingState(t *testing.T) {
+	b := newFakeBackend()
+	var mu sync.Mutex
+	cur := source.State{App: "PowerPoint", Title: "Slide 1", Page: 1, Total: 5}
+	b.setSnapshotFn(func() (source.State, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return cur, nil
+	})
+
+	s := New(b, Options{
+		Interval:     20 * time.Millisecond,
+		IdleInterval: 400 * time.Millisecond,
+		Timeout:      time.Second,
+	})
+	defer mustFinish(t, testTimeout, "Close", s.Close)
+
+	waitUntil(t, testTimeout, "presenting state", func() bool {
+		return s.State().Page == 1
+	})
+
+	// 発表中(Page>0)は Interval(20ms) で速くポーリングされる
+	beforeFast := b.getSnapshotCalls()
+	waitUntil(t, 300*time.Millisecond, "fast snapshots while presenting", func() bool {
+		return b.getSnapshotCalls() >= beforeFast+3
+	})
+
+	// 発表終了(Page==0)になると IdleInterval(400ms) に切り替わる
+	mu.Lock()
+	cur = source.State{App: "PowerPoint"}
+	mu.Unlock()
+
+	waitUntil(t, testTimeout, "idle state", func() bool {
+		return s.State().Page == 0
+	})
+
+	beforeIdle := b.getSnapshotCalls()
+	time.Sleep(200 * time.Millisecond)
+	if got := b.getSnapshotCalls() - beforeIdle; got > 1 {
+		t.Fatalf("snapshot calls after returning to idle = %d, want <= 1", got)
+	}
+}
+
+func TestWorker_ErrKeepPreservesPollingSpeed(t *testing.T) {
+	t.Run("presenting_stays_fast", func(t *testing.T) {
+		b := newFakeBackend()
+		b.setSnapshotFn(func() (source.State, error) {
+			return source.State{App: "PowerPoint", Title: "Slide 1", Page: 1, Total: 3}, nil
+		})
+
+		s := New(b, Options{
+			Interval:     20 * time.Millisecond,
+			IdleInterval: 400 * time.Millisecond,
+			Timeout:      time.Second,
+		})
+		defer mustFinish(t, testTimeout, "Close", s.Close)
+
+		waitUntil(t, testTimeout, "presenting state", func() bool {
+			return s.State().Page == 1
+		})
+
+		b.setSnapshotFn(func() (source.State, error) {
+			return source.State{}, ErrKeep
+		})
+
+		before := b.getSnapshotCalls()
+		waitUntil(t, 300*time.Millisecond, "fast snapshots continue on ErrKeep", func() bool {
+			return b.getSnapshotCalls() >= before+3
+		})
+	})
+
+	t.Run("idle_stays_slow", func(t *testing.T) {
+		b := newFakeBackend()
+		b.setSnapshotFn(func() (source.State, error) {
+			return source.State{}, ErrKeep
+		})
+
+		s := New(b, Options{
+			Interval:     20 * time.Millisecond,
+			IdleInterval: 400 * time.Millisecond,
+			Timeout:      time.Second,
+		})
+		defer mustFinish(t, testTimeout, "Close", s.Close)
+
+		waitUntil(t, testTimeout, "initial ErrKeep snapshot", func() bool {
+			return b.getSnapshotCalls() >= 1
+		})
+
+		before := b.getSnapshotCalls()
+		time.Sleep(200 * time.Millisecond)
+		if got := b.getSnapshotCalls() - before; got > 1 {
+			t.Fatalf("snapshot calls during idle ErrKeep = %d, want <= 1", got)
+		}
+	})
+}
+
+func TestWorker_NextPrevImmediateSnapshotWhileIdle(t *testing.T) {
+	b := newFakeBackend()
+	var mu sync.Mutex
+	cur := source.State{App: "PowerPoint"}
+	b.setSnapshotFn(func() (source.State, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return cur, nil
+	})
+	b.setNextFn(func() error {
+		mu.Lock()
+		cur = source.State{App: "PowerPoint", Title: "Slide 1", Page: 1, Total: 5}
+		mu.Unlock()
+		return nil
+	})
+
+	s := New(b, Options{
+		Interval:     20 * time.Millisecond,
+		IdleInterval: time.Hour,
+		Timeout:      time.Second,
+	})
+	defer mustFinish(t, testTimeout, "Close", s.Close)
+
+	waitUntil(t, testTimeout, "initial snapshot", func() bool {
+		return b.getSnapshotCalls() >= 1
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
+	defer cancel()
+
+	if err := s.Next(ctx); err != nil {
+		t.Fatalf("Next() error = %v", err)
+	}
+	want := source.State{App: "PowerPoint", Title: "Slide 1", Page: 1, Total: 5}
+	if got := s.State(); got != want {
+		t.Fatalf("State() after Next while idle = %+v, want %+v", got, want)
+	}
+
+	// Next 直後の Snapshot で Page>0 になったので、以後は Interval(20ms) でポーリングされる
+	before := b.getSnapshotCalls()
+	waitUntil(t, 300*time.Millisecond, "fast snapshots after Next starts presenting", func() bool {
+		return b.getSnapshotCalls() >= before+3
+	})
 }
