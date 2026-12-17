@@ -80,6 +80,44 @@
       </div>
     </div>
 
+    <div id="onboarding" class="onboarding" hidden>
+      <div class="onboard-body">
+        <h2 class="onboard-title">ホーム画面に入れて使います</h2>
+
+        <div class="onboard-step">
+          <div class="onboard-num">1</div>
+          <div class="onboard-content">
+            <h3>合言葉をコピー</h3>
+            <button id="btn-onboard-copy" class="btn btn-primary btn-onboard-copy" type="button">合言葉をコピー</button>
+            <div id="onboard-status" class="copy-status" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="onboard-step">
+          <div class="onboard-num">2</div>
+          <div class="onboard-content">
+            <h3>ホーム画面に追加</h3>
+            <ol class="onboard-flow">
+              <li><span class="onboard-key">•••</span>アドレスバーの「•••」を押す</li>
+              <li><span class="onboard-key"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg></span>「共有」を押す</li>
+              <li><span class="onboard-key"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8v8M8 12h8"/></svg></span>「ホーム画面に追加」を選ぶ</li>
+            </ol>
+            <p class="onboard-hint">アドレスバーは画面の上か下にあります。共有ボタンが直接見えるときは、2 段目から始めます。</p>
+          </div>
+        </div>
+
+        <div class="onboard-step">
+          <div class="onboard-num">3</div>
+          <div class="onboard-content">
+            <h3>追加したアイコンを開く</h3>
+            <p>コピーした合言葉を貼り付けて「接続」を押します。</p>
+          </div>
+        </div>
+
+        <button id="btn-onboard-skip" class="onboard-skip" type="button">このまま Safari で使う</button>
+      </div>
+    </div>
+
     <div id="sheet-backdrop" class="backdrop" hidden></div>
     <div id="settings-sheet" class="sheet" role="dialog" aria-modal="true" aria-label="設定" hidden>
       <header class="sheet-header">

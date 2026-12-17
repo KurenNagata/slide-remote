@@ -870,4 +870,147 @@ describe('createRelay', () => {
     sockets[1].triggerClose(4001);
     assert.equal(authFailedCount, 1);
   });
+
+  it('reports status in priority order: auth-failed, no-presenter, connected, disconnected', async () => {
+    let nowMs = 10000;
+    const timers = createFakeTimers();
+    const sockets = [];
+    const relay = createRelay({
+      openSocket(url) {
+        const s = createFakeSocket(url);
+        sockets.push(s);
+        return s;
+      },
+      async getSettings() {
+        return { token: 'tok', port: 8766 };
+      },
+      now: () => nowMs,
+      setInterval: timers.setInterval,
+      clearInterval: timers.clearInterval,
+    });
+
+    // Port が 0 個なら no-presenter
+    assert.equal(relay.status(), 'no-presenter');
+
+    // Port を追加したがまだ未接続なら disconnected
+    const p1 = createFakePort();
+    relay.addPort(p1);
+    assert.equal(relay.status(), 'disconnected');
+
+    const st = { type: 'state', title: 'T', note: '', page: 1, total: 2 };
+    p1.emitMessage(st);
+    await flushMicrotasks();
+
+    // open だけではまだ ready ではないので disconnected
+    sockets[0].open();
+    assert.equal(relay.status(), 'disconnected');
+
+    // ready 受信後は connected
+    sockets[0].receive({ type: 'ready' });
+    assert.equal(relay.status(), 'connected');
+
+    // 通常切断後は Port が残っているので disconnected
+    sockets[0].triggerClose(1006);
+    assert.equal(relay.status(), 'disconnected');
+
+    // 認証失敗(4001)後は auth-failed
+    nowMs = 13000;
+    p1.emitMessage(st);
+    await flushMicrotasks();
+    sockets[1].open();
+    sockets[1].triggerClose(4001);
+    assert.equal(relay.status(), 'auth-failed');
+
+    // auth-failed は Port が 0 個になっても no-presenter より優先される
+    p1.disconnect();
+    assert.equal(relay.status(), 'auth-failed');
+
+    // settingsChanged で認証失敗が解除され、Port 0 個なので no-presenter に戻る
+    relay.settingsChanged();
+    assert.equal(relay.status(), 'no-presenter');
+
+    // 再接続して connected になり、全 Port 切断で no-presenter に戻る
+    const p2 = createFakePort();
+    relay.addPort(p2);
+    nowMs = 16000;
+    p2.emitMessage(st);
+    await flushMicrotasks();
+    sockets[2].open();
+    sockets[2].receive({ type: 'ready' });
+    assert.equal(relay.status(), 'connected');
+
+    p2.disconnect();
+    assert.equal(relay.status(), 'no-presenter');
+  });
+
+  it('calls onReady every time server ready message is received', async () => {
+    let nowMs = 10000;
+    let readyCount = 0;
+    const timers = createFakeTimers();
+    const sockets = [];
+    const relay = createRelay({
+      openSocket(url) {
+        const s = createFakeSocket(url);
+        sockets.push(s);
+        return s;
+      },
+      async getSettings() {
+        return { token: 'tok', port: 8766 };
+      },
+      now: () => nowMs,
+      setInterval: timers.setInterval,
+      clearInterval: timers.clearInterval,
+      onReady() {
+        readyCount += 1;
+      },
+    });
+
+    const p = createFakePort();
+    relay.addPort(p);
+    const st = { type: 'state', title: 'T', note: '', page: 1, total: 2 };
+    p.emitMessage(st);
+    await flushMicrotasks();
+
+    sockets[0].open();
+    assert.equal(readyCount, 0);
+
+    sockets[0].receive({ type: 'ready' });
+    assert.equal(readyCount, 1);
+
+    // 切断して再接続後、再度 ready を受けたらもう1回呼ばれる
+    sockets[0].triggerClose(1006);
+    nowMs = 13000;
+    p.emitMessage(st);
+    await flushMicrotasks();
+
+    sockets[1].open();
+    assert.equal(readyCount, 1);
+
+    sockets[1].receive({ type: 'ready' });
+    assert.equal(readyCount, 2);
+  });
+});
+
+describe('createRelay status without a token', () => {
+  it('reports no-token while a presenter is open and the token is empty', async () => {
+    let settings = { token: '', port: 8766 };
+    const relay = createRelay({
+      openSocket: (url) => createFakeSocket(url),
+      async getSettings() {
+        return settings;
+      },
+      now: () => 10000,
+    });
+    const p = createFakePort();
+    relay.addPort(p);
+    p.emitMessage({ type: 'state', title: 'T', note: '', page: 1, total: 1 });
+    await flushMicrotasks();
+    assert.equal(relay.status(), 'no-token');
+
+    settings = { token: 'tok', port: 8766 };
+    relay.settingsChanged();
+    p.emitMessage({ type: 'state', title: 'T', note: '', page: 1, total: 1 });
+    await flushMicrotasks();
+    assert.equal(relay.status(), 'disconnected');
+  });
 });

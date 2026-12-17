@@ -20,11 +20,14 @@ function createRelay(deps) {
       : (id) => globalThis.clearInterval(id);
   const onAuthFailed =
     typeof deps.onAuthFailed === 'function' ? deps.onAuthFailed : null;
+  const onReady =
+    typeof deps.onReady === 'function' ? deps.onReady : null;
 
   const ports = [];
   let socket = null;
   let ready = false;
   let authFailed = false;
+  let noToken = false;
   let replaced = false;
   let connecting = false;
   let connectGen = 0;
@@ -118,8 +121,10 @@ function createRelay(deps) {
         }
         const token = settings && typeof settings.token === 'string' ? settings.token : '';
         if (!token) {
+          noToken = true;
           return;
         }
+        noToken = false;
         const port = resolvePort(settings && settings.port);
         const url = 'ws://127.0.0.1:' + port + '/ext';
 
@@ -165,6 +170,9 @@ function createRelay(deps) {
             ready = true;
             lastPingAt = now();
             startPingTimer();
+            if (onReady) {
+              onReady();
+            }
             const active = activeEntry();
             if (active && active.lastState) {
               safeSend(active.lastState);
@@ -267,14 +275,32 @@ function createRelay(deps) {
     connectGen += 1;
     connecting = false;
     authFailed = false;
+    noToken = false;
     replaced = false;
     lastConnectAttempt = -Infinity;
     closeSocket();
   }
 
+  function status() {
+    if (authFailed) {
+      return 'auth-failed';
+    }
+    if (ports.length === 0) {
+      return 'no-presenter';
+    }
+    if (noToken) {
+      return 'no-token';
+    }
+    if (ready) {
+      return 'connected';
+    }
+    return 'disconnected';
+  }
+
   return {
     addPort,
     settingsChanged,
+    status,
   };
 }
 

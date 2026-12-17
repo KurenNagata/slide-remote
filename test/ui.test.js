@@ -231,3 +231,13 @@ test('animationDirection rejects NaN pages and time going backwards', () => {
   assert.equal(UI.animationDirection(1, NaN, 1000, 1500), null);
   assert.equal(UI.animationDirection(1, 2, 1000, 900), null);
 });
+
+test('shouldShowOnboarding is true only right after a QR scan in the browser', () => {
+  const base = { fromQR: true, standalone: false, token: 'x', authFailed: false, dismissed: false };
+  assert.equal(UI.shouldShowOnboarding(base), true);
+  assert.equal(UI.shouldShowOnboarding({ ...base, fromQR: false }), false);
+  assert.equal(UI.shouldShowOnboarding({ ...base, standalone: true }), false);
+  assert.equal(UI.shouldShowOnboarding({ ...base, token: '' }), false);
+  assert.equal(UI.shouldShowOnboarding({ ...base, authFailed: true }), false);
+  assert.equal(UI.shouldShowOnboarding({ ...base, dismissed: true }), false);
+});

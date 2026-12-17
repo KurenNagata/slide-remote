@@ -707,3 +707,124 @@ html.dark .btn-primary {
   font-size: 17px;
   font-weight: 600;
 }
+
+.onboarding {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: var(--bg);
+  color: var(--fg);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(24px + var(--sat)) calc(24px + var(--sar)) calc(24px + var(--sab)) calc(24px + var(--sal));
+}
+
+.onboard-body {
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.onboard-title {
+  margin: 0;
+  font-size: 22px;
+  text-align: center;
+}
+
+.onboard-step {
+  display: flex;
+  gap: 12px;
+}
+
+.onboard-num {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.onboard-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.onboard-content h3 {
+  margin: 2px 0 10px;
+  font-size: 17px;
+}
+
+.onboard-content p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--sub);
+}
+
+.btn-onboard-copy {
+  width: 100%;
+  height: 52px;
+  border-radius: 14px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.onboard-flow {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.onboard-flow li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--sheet);
+  font-size: 15px;
+}
+
+.onboard-key {
+  flex: none;
+  width: 40px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--seg);
+  background: var(--bg);
+  color: var(--accent);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.onboard-content .onboard-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.onboard-skip {
+  align-self: center;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 15px;
+  text-decoration: underline;
+  padding: 12px;
+  cursor: pointer;
+}
