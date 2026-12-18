@@ -55,6 +55,8 @@ Go サーバー（PC の exe、QR コードを表示）
 - **インストール**: リポジトリ直下の `install.cmd` を実行すると、`%LocalAppData%\Programs\slide-remote\slide-remote.exe` へビルド・配置し、スタートメニューにショートカットを作って起動する。
 - **更新**: `update.cmd` を実行すると、`git pull --ff-only` の後に再インストールして再起動する。Chrome 拡張に変更がある場合は `chrome://extensions/` で再読み込みする。
 - **トレイの使い方**: タスクトレイのアイコンから、発表中の状態確認・QR の表示（2 分後に自動削除）・拡張の合言葉のコピー（履歴とクラウド同期から除外）・ログイン時の自動起動（インストール先から起動したときのみ）・ログを開く・終了を行える。
+- **友達への配布**: `make-dist.ps1` を実行すると `slide-remote-dist.zip`（exe・インストーラー・Chrome 拡張・`docs/使い方.pdf`）ができる。受け取った人は展開して `install.cmd` を実行するだけでよく、Go は要らない。拡張は `%LocalAppData%\Programs\slide-remote\extension` に置かれる。
+- **Tailscale の中継**: 起動時に `tailscale serve --bg <ポート>` を自動で実行する（失敗してもログに残して起動は続ける）。Tailscale 側で MagicDNS と HTTPS 証明書が有効である必要がある。
 - **コマンドライン引数**: 端末表示で起動するときは `-tray=false`、起動中のトレイ版を終了するときは `-quit` を使う。
 
 ## 開発の段階

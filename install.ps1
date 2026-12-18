@@ -18,15 +18,22 @@ $oldExe = "$installExe.old"
 $tmpExe = Join-Path $env:TEMP ("slide-remote-build-" + [guid]::NewGuid().ToString('N') + '.exe')
 
 try {
-    Write-Host 'slide-remote をビルドしています...'
-    Push-Location -LiteralPath $PSScriptRoot
-    try {
-        & go build -ldflags '-H=windowsgui' -o $tmpExe ./cmd/slide-remote
-        if ($LASTEXITCODE -ne 0) {
-            throw "ビルドに失敗しました (終了コード: $LASTEXITCODE)。インストール先は変更していません。"
+    $bundledExe = Join-Path $PSScriptRoot 'slide-remote.exe'
+    if (Test-Path -LiteralPath $bundledExe) {
+        # 配布用 zip: ビルド済みの exe を使う（Go は不要）。
+        Write-Host '同梱の slide-remote.exe を使います...'
+        Copy-Item -LiteralPath $bundledExe -Destination $tmpExe -Force
+    } else {
+        Write-Host 'slide-remote をビルドしています...'
+        Push-Location -LiteralPath $PSScriptRoot
+        try {
+            & go build -ldflags '-H=windowsgui' -o $tmpExe ./cmd/slide-remote
+            if ($LASTEXITCODE -ne 0) {
+                throw "ビルドに失敗しました (終了コード: $LASTEXITCODE)。インストール先は変更していません。"
+            }
+        } finally {
+            Pop-Location
         }
-    } finally {
-        Pop-Location
     }
 
     Write-Host '起動中の slide-remote に終了を依頼しています...'
@@ -74,6 +81,18 @@ try {
 
     if (Test-Path -LiteralPath $oldExe) {
         Remove-Item -LiteralPath $oldExe -Force -ErrorAction SilentlyContinue
+    }
+
+    # 配布用 zip: Chrome 拡張を、zip を消しても残る場所へ置く。
+    $bundledExt = Join-Path $PSScriptRoot 'extension'
+    $extDir = Join-Path $installDir 'extension'
+    $sameDir = [System.IO.Path]::GetFullPath($bundledExt).TrimEnd('\') -ieq [System.IO.Path]::GetFullPath($extDir).TrimEnd('\')
+    if ((Test-Path -LiteralPath $bundledExe) -and (Test-Path -LiteralPath $bundledExt) -and -not $sameDir) {
+        if (Test-Path -LiteralPath $extDir) {
+            Remove-Item -LiteralPath $extDir -Recurse -Force
+        }
+        Copy-Item -LiteralPath $bundledExt -Destination $extDir -Recurse -Force
+        Write-Host "Chrome 拡張を配置しました: $extDir"
     }
 
     Write-Host 'スタートメニューにショートカットを作成しています...'
