@@ -174,7 +174,14 @@ func runConsole(opts appOptions) error {
 
 	_, port, _ := net.SplitHostPort(opts.addr)
 	if isTailscaleHost(baseURL) && port != "" {
-		fmt.Printf("Tailscale 経由で接続するには `tailscale serve --bg %s` を実行してください。\n", port)
+		// 設定に時間がかかってもサーバーの起動を待たせないよう、別 goroutine で行う。
+		go func() {
+			if err := ensureTailscaleServe(context.Background(), port, runTailscale); err != nil {
+				fmt.Fprintf(os.Stderr, "Tailscale の中継設定に失敗しました。手動で `tailscale serve --bg %s` を実行してください: %v\n", port, err)
+			} else {
+				fmt.Printf("Tailscale の中継を設定しました (tailscale serve --bg %s)\n", port)
+			}
+		}()
 	}
 
 	if opts.qrImage {
@@ -285,25 +292,28 @@ func openSource(sourceFlag string) (source.Source, *gslides.Source, func()) {
 }
 
 func detectTailscaleBaseURL(parent context.Context) (string, error) {
-	tsPath, err := exec.LookPath("tailscale")
-	if err != nil {
-		if _, statErr := os.Stat(windowsTailscalePath); statErr == nil {
-			tsPath = windowsTailscalePath
-		} else {
-			return "", fmt.Errorf("tailscale コマンドが見つかりません: %w", err)
-		}
-	}
-
 	ctx, cancel := context.WithTimeout(parent, tailscaleTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, tsPath, "status", "--json")
-	hideCommandWindow(cmd)
+	cmd, err := tailscaleStatusCmd(ctx)
+	if err != nil {
+		return "", err
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("tailscale status --json の実行に失敗しました: %w", err)
 	}
 	return config.BaseURLFromStatus(out)
+}
+
+func tailscaleStatusCmd(ctx context.Context) (*exec.Cmd, error) {
+	tsPath, err := findTailscale()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, tsPath, "status", "--json")
+	hideCommandWindow(cmd)
+	return cmd, nil
 }
 
 func buildAllowedOrigins(baseURL, addr string) []string {

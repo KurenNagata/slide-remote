@@ -321,7 +321,20 @@ func runTray(opts appOptions) error {
 
 			logger.Printf("サーバーを起動しました (待ち受け: %s)", opts.addr)
 			if _, port, err := net.SplitHostPort(opts.addr); err == nil && port != "" && isTailscaleHost(resolvedURL) {
-				logger.Printf("スマホから接続できない場合は tailscale serve --bg %s を実行してください", port)
+				// 設定に時間がかかってもサーバーの起動と UI を待たせないよう、別 goroutine で行う。
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					serveErr := ensureTailscaleServe(ctx, port, runTailscale)
+					if ctx.Err() != nil {
+						return
+					}
+					if serveErr != nil {
+						logger.Printf("Tailscale の中継設定に失敗しました。手動で tailscale serve --bg %s を実行してください: %v", port, serveErr)
+					} else {
+						logger.Printf("Tailscale の中継を設定しました (tailscale serve --bg %s)", port)
+					}
+				}()
 			}
 
 			wg.Add(1)
